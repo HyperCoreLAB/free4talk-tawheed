@@ -812,6 +812,62 @@
 
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Free4Talk View-Only Host Sync */
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+    .sync-pill.live {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(14, 165, 233, 0.28));
+      border-color: rgba(52, 211, 153, 0.65);
+      color: #a7f3d0;
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.25);
+    }
+    .sync-pill.view-only {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(99, 102, 241, 0.24));
+      border-color: rgba(125, 211, 252, 0.6);
+      color: #e0f2fe;
+    }
+    .sync-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: currentColor;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .sync-pill.live .sync-dot {
+      background: #34d399;
+      box-shadow: 0 0 8px #34d399;
+      animation: syncPulse 1.6s ease-in-out infinite;
+    }
+    @keyframes syncPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+    body.view-only-locked #floatPrevBtn,
+    body.view-only-locked #floatNextBtn {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+    body.view-only-locked #modeToggleWrap,
+    body.view-only-locked #openSidebarBtn,
+    body.view-only-locked #openGridBtn,
+    body.view-only-locked #readerBackBtn,
+    body.view-only-locked #prevPageBtn,
+    body.view-only-locked #nextPageBtn,
+    body.view-only-locked #folioSlider,
+    body.view-only-locked #prevChapterScrollBtn,
+    body.view-only-locked #nextChapterScrollBtn,
+    body.view-only-locked #edgeScrubTrack,
+    body.view-only-locked .tap-zone-left,
+    body.view-only-locked .tap-zone-right {
+      opacity: 0.35;
+      pointer-events: none;
+    }
   </style>
 </head>
 <body>
@@ -878,6 +934,12 @@
           <button id="btnModePdf" type="button" class="ios-pill-btn border-0 px-2.5 py-1 text-xs font-bold" title="Original PDF Pages">PDF</button>
           <button id="btnModeScroll" type="button" class="ios-pill-btn border-0 px-2.5 py-1 text-xs font-bold" title="Continuous Scroll Mode">Scroll</button>
         </div>
+
+        <!-- Free4Talk View-Only Host Sync Pill -->
+        <button id="syncStatusPill" type="button" class="hidden sync-pill ios-pill-btn h-9 px-2.5 sm:px-3 text-[11px] font-extrabold tracking-tight" aria-label="Free4Talk Room Sync" title="Free4Talk View-Only Host Sync">
+          <span class="sync-dot"></span>
+          <span id="syncPillLabel">Host Sync</span>
+        </button>
 
         <!-- Reader Search Button -->
         <button id="readerSearchBtn" type="button" class="hidden ios-pill-btn w-9 h-9" aria-label="Search Book" title="Search Full Book">
@@ -1220,6 +1282,25 @@
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-bold opacity-80">Saved Bookmarks (<span id="settingsBmCount">0</span>)</span>
         <button id="clearBookmarksBtn" type="button" class="ios-pill-btn px-3 py-1.5 text-xs font-bold text-rose-400">Clear All</button>
+      </div>
+
+      <!-- Free4Talk View-Only Host Sync -->
+      <div class="p-3.5 rounded-2xl bg-black/15 border border-white/10 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold">Free4Talk View-Only Host Sync</span>
+          <span id="settingsSyncBadge" class="text-[11px] font-bold text-sky-400">Standalone</span>
+        </div>
+        <p id="settingsSyncDesc" class="text-[11px] opacity-65 leading-relaxed">
+          Inside a Free4Talk room, the Room Host can lock all participants to the host's exact page, mode, and scroll position in real time.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button id="settingsHostSyncBtn" type="button" class="ios-pill-btn flex-1 py-2 text-xs font-bold">
+            Enable Host Sync
+          </button>
+          <button id="settingsPreviewLockBtn" type="button" class="ios-pill-btn px-3 py-2 text-xs font-bold opacity-85" title="Preview how guests see View-Only Lock">
+            Test View-Only
+          </button>
+        </div>
       </div>
 
       <!-- About (Always Last Option) -->
@@ -1904,9 +1985,11 @@
 
         renderSidebar($("sidebarFilterInput").value);
         saveState();
+        if (typeof broadcastHostSyncState === "function") broadcastHostSyncState();
       }
 
       function stepPage(delta) {
+        if (!guardSyncNav()) return;
         const twoUp = isDesktopSpread();
         if (state.mode === "pdf" && pdfDoc) {
           const total = pdfDoc.numPages;
@@ -1938,6 +2021,7 @@
       }
 
       function openPageAt(idx, highlight = "") {
+        if (!guardSyncNav()) return;
         state.currentIndex = Math.max(0, Math.min(ALL_PAGES.length - 1, idx));
         state.pdfCurrentPage = ALL_PAGES[state.currentIndex]?.pdfPage || 1;
         activeHighlight = highlight;
@@ -2155,9 +2239,9 @@
       });
 
       // Mode Toggle (Book / PDF / Scroll)
-      $("btnModeBook").addEventListener("click", () => { userManuallySwitchedMode = true; state.mode = "book"; renderReader(); });
-      $("btnModePdf").addEventListener("click", () => { userManuallySwitchedMode = true; state.mode = "pdf"; renderReader(); });
-      $("btnModeScroll").addEventListener("click", () => { userManuallySwitchedMode = true; state.mode = "scroll"; renderReader(); });
+      $("btnModeBook").addEventListener("click", () => { if (!guardSyncNav()) return; userManuallySwitchedMode = true; state.mode = "book"; renderReader(); });
+      $("btnModePdf").addEventListener("click", () => { if (!guardSyncNav()) return; userManuallySwitchedMode = true; state.mode = "pdf"; renderReader(); });
+      $("btnModeScroll").addEventListener("click", () => { if (!guardSyncNav()) return; userManuallySwitchedMode = true; state.mode = "scroll"; renderReader(); });
 
       // Prev / Next Page, Always-Visible Floating iOS 27 Buttons & Edge Tap Zones
       $("prevPageBtn").addEventListener("click", () => stepPage(-1));
@@ -2214,6 +2298,7 @@
         previewBubble.classList.add("visible");
       });
       slider.addEventListener("change", () => {
+        if (!guardSyncNav()) return;
         const val = parseInt(slider.value, 10);
         previewBubble.classList.remove("visible");
         if (state.mode === "pdf" && pdfDoc) {
@@ -2267,8 +2352,8 @@
           saveState();
         });
       });
-      $("layoutSpreadBtn").addEventListener("click", () => { state.layout = "spread"; renderReader(); });
-      $("layoutSingleBtn").addEventListener("click", () => { state.layout = "single"; renderReader(); });
+      $("layoutSpreadBtn").addEventListener("click", () => { if (!guardSyncNav()) return; state.layout = "spread"; renderReader(); });
+      $("layoutSingleBtn").addEventListener("click", () => { if (!guardSyncNav()) return; state.layout = "single"; renderReader(); });
       $("aaSerifBtn").addEventListener("click", () => { state.font = "serif"; renderReader(); });
       $("aaSansBtn").addEventListener("click", () => { state.font = "sans"; renderReader(); });
       $("aaSizeSlider").addEventListener("input", (e) => {
@@ -2373,6 +2458,9 @@
         }
         lastScrollY = y;
         syncEdgeScrubber();
+        if (state.view === "reader" && state.mode === "scroll" && typeof scheduleScrollSyncBroadcast === "function") {
+          scheduleScrollSyncBroadcast();
+        }
       }, { passive: true });
 
       // Tap anywhere on the reading area to toggle header & footer back on/off
@@ -2445,12 +2533,265 @@
       edgeTrack.addEventListener("pointerup", endEdgeDrag);
       edgeTrack.addEventListener("pointercancel", endEdgeDrag);
 
-      // Free4Talk External App Integration Protocol (READY handshake hides Free4Talk loading spinner)
-      (function initFree4TalkBridge() {
-        const isEmbedded = Boolean(window.parent && window.parent !== window);
-        let parentOrigin = "https://www.free4talk.com";
-        let readyAcked = false;
+      // Free4Talk External App Integration Protocol + View-Only Host Sync
+      const f4t = {
+        isEmbedded: Boolean(window.parent && window.parent !== window),
+        parentOrigin: "https://www.free4talk.com",
+        readyAcked: false,
+        me: null,                 // { id, role: "OWNER" | "CO_OWNER" | "GUEST" }
+        participants: [],         // [{ id, role }]
+        hostSyncActive: false,    // Host turned View-Only Sync ON
+        guestLocked: false,       // Guest currently locked to host
+        previewLocked: false,     // Standalone preview lock toggle
+        activeHostId: null,
+        applyingRemote: false,
+        lastParticipantIds: new Set()
+      };
 
+      function isRoomHost() {
+        return Boolean(f4t.me && (f4t.me.role === "OWNER" || f4t.me.role === "CO_OWNER"));
+      }
+
+      function isViewOnlyLocked() {
+        if (f4t.applyingRemote) return false;
+        if (f4t.isEmbedded) return !isRoomHost() && f4t.guestLocked;
+        return f4t.previewLocked;
+      }
+
+      function guardSyncNav() {
+        if (isViewOnlyLocked()) {
+          showToast("View-Only · Synced to Room Host");
+          return false;
+        }
+        return true;
+      }
+
+      function sendF4tTcp(data, targetIds) {
+        if (!f4t.isEmbedded || !f4t.readyAcked) return false;
+        const myId = f4t.me ? f4t.me.id : null;
+        const rawList = Array.isArray(targetIds)
+          ? targetIds
+          : f4t.participants.map(p => (p && typeof p.id === "string" ? p.id.trim() : ""));
+        const recipients = Array.from(new Set(rawList.filter(id => id && id !== myId)));
+        if (!recipients.length) return false;
+        try {
+          window.parent.postMessage(
+            { cmd: "MESSAGE", protocol: "TCP", to: recipients.join("|"), data },
+            f4t.parentOrigin
+          );
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function buildSyncPayload(hostControl) {
+        const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        const scrollRatio = state.mode === "scroll"
+          ? Math.max(0, Math.min(1, +(window.scrollY / maxScroll).toFixed(4)))
+          : 0;
+        return {
+          type: "TAWHEED_SYNC",
+          hostControl: Boolean(hostControl),
+          mode: state.mode,
+          layout: state.layout,
+          pdfCurrentPage: state.pdfCurrentPage,
+          currentIndex: state.currentIndex,
+          scrollRatio,
+          ts: Date.now()
+        };
+      }
+
+      function broadcastHostSyncState(targetIds) {
+        if (!f4t.isEmbedded || !isRoomHost() || !f4t.hostSyncActive || f4t.applyingRemote) return;
+        sendF4tTcp(buildSyncPayload(true), targetIds);
+      }
+
+      let scrollSyncTimer = null;
+      function scheduleScrollSyncBroadcast() {
+        if (!f4t.isEmbedded || !isRoomHost() || !f4t.hostSyncActive || f4t.applyingRemote) return;
+        if (scrollSyncTimer) return;
+        scrollSyncTimer = setTimeout(() => {
+          scrollSyncTimer = null;
+          broadcastHostSyncState();
+        }, 180);
+      }
+
+      function updateSyncUI() {
+        const pill = $("syncStatusPill");
+        const pillLabel = $("syncPillLabel");
+        const badge = $("settingsSyncBadge");
+        const desc = $("settingsSyncDesc");
+        const hostBtn = $("settingsHostSyncBtn");
+        const previewBtn = $("settingsPreviewLockBtn");
+
+        const locked = isViewOnlyLocked();
+        document.body.classList.toggle("view-only-locked", locked);
+
+        const peerCount = Math.max(0, f4t.participants.length - 1);
+
+        pill.classList.remove("live", "view-only");
+        if (f4t.isEmbedded && isRoomHost()) {
+          pill.classList.remove("hidden");
+          previewBtn.classList.add("hidden");
+          hostBtn.disabled = false;
+          if (f4t.hostSyncActive) {
+            pill.classList.add("live");
+            pillLabel.textContent = peerCount > 0 ? `Host Sync (${peerCount})` : "Host Sync";
+            badge.textContent = peerCount > 0 ? `Host · LIVE (${peerCount})` : "Host · LIVE";
+            hostBtn.textContent = "Stop Host Sync";
+            hostBtn.classList.add("active");
+            desc.textContent = "All room participants are currently synced to your page, mode, and scroll position (View-Only).";
+          } else {
+            pillLabel.textContent = "Host Sync";
+            badge.textContent = "Host · OFF";
+            hostBtn.textContent = "Enable Host View-Only Sync";
+            hostBtn.classList.remove("active");
+            desc.textContent = "Turn on Host Sync to lock all room participants to your exact page, mode, and scroll position.";
+          }
+        } else if (f4t.isEmbedded) {
+          previewBtn.classList.add("hidden");
+          hostBtn.disabled = true;
+          hostBtn.classList.remove("active");
+          hostBtn.textContent = "Host Controls Only";
+          if (f4t.guestLocked) {
+            pill.classList.remove("hidden");
+            pill.classList.add("view-only");
+            pillLabel.textContent = "View-Only";
+            badge.textContent = "Guest · View-Only";
+            desc.textContent = "Your view is synced to the Room Host. Personal theme (Aa), bookmarks, and copy remain available.";
+          } else {
+            pill.classList.add("hidden");
+            badge.textContent = "Guest · Free Read";
+            desc.textContent = "You can read freely. If the Room Host turns on View-Only Sync, your screen will follow automatically.";
+          }
+        } else {
+          // Standalone / Canvas preview mode
+          previewBtn.classList.remove("hidden");
+          hostBtn.disabled = false;
+          hostBtn.classList.toggle("active", f4t.hostSyncActive);
+          hostBtn.textContent = f4t.hostSyncActive ? "Stop Host Preview" : "Preview Host Pill";
+          previewBtn.classList.toggle("active", f4t.previewLocked);
+          previewBtn.textContent = f4t.previewLocked ? "Exit View-Only" : "Test View-Only";
+
+          if (f4t.previewLocked) {
+            pill.classList.remove("hidden");
+            pill.classList.add("view-only");
+            pillLabel.textContent = "View-Only";
+            badge.textContent = "Preview · View-Only";
+            desc.textContent = "Previewing Guest View-Only Lock. Navigation is locked while Aa themes and Settings remain open.";
+          } else if (f4t.hostSyncActive) {
+            pill.classList.remove("hidden");
+            pill.classList.add("live");
+            pillLabel.textContent = "Host Sync";
+            badge.textContent = "Preview · Host LIVE";
+            desc.textContent = "Previewing Host Sync LIVE badge. Open this app inside a Free4Talk room to sync real participants.";
+          } else {
+            pill.classList.add("hidden");
+            badge.textContent = "Standalone";
+            desc.textContent = "Open inside a Free4Talk room to sync participants live, or use the buttons below to preview Host & View-Only modes.";
+          }
+        }
+      }
+
+      function toggleHostSync() {
+        if (f4t.isEmbedded) {
+          if (!isRoomHost()) {
+            showToast("Only the Room Host can control Sync");
+            return;
+          }
+          f4t.hostSyncActive = !f4t.hostSyncActive;
+          if (f4t.hostSyncActive) {
+            broadcastHostSyncState();
+            showToast("View-Only Host Sync enabled for room");
+          } else {
+            sendF4tTcp(buildSyncPayload(false));
+            showToast("Host Sync turned off — guests unlocked");
+          }
+          updateSyncUI();
+        } else {
+          f4t.previewLocked = false;
+          f4t.hostSyncActive = !f4t.hostSyncActive;
+          showToast(f4t.hostSyncActive ? "Host Sync LIVE preview on" : "Host Sync preview off");
+          updateSyncUI();
+        }
+      }
+
+      function applyRemoteSync(data, fromId) {
+        if (isRoomHost()) return;
+        if (!data || data.type !== "TAWHEED_SYNC") return;
+        f4t.applyingRemote = true;
+        try {
+          if (!data.hostControl) {
+            if (f4t.guestLocked) {
+              f4t.guestLocked = false;
+              f4t.activeHostId = null;
+              updateSyncUI();
+              showToast("Host unlocked free reading");
+            }
+            return;
+          }
+
+          const wasLocked = f4t.guestLocked;
+          f4t.guestLocked = true;
+          f4t.activeHostId = fromId || f4t.activeHostId;
+
+          let needsRender = state.view !== "reader";
+          state.view = "reader";
+
+          if (["book", "pdf", "scroll"].includes(data.mode) && state.mode !== data.mode) {
+            userManuallySwitchedMode = true;
+            state.mode = data.mode;
+            needsRender = true;
+          }
+          if (["single", "spread"].includes(data.layout) && state.layout !== data.layout) {
+            state.layout = data.layout;
+            needsRender = true;
+          }
+          if (typeof data.pdfCurrentPage === "number" && data.pdfCurrentPage >= 1 && state.pdfCurrentPage !== data.pdfCurrentPage) {
+            state.pdfCurrentPage = data.pdfCurrentPage;
+            needsRender = true;
+          }
+          if (typeof data.currentIndex === "number" && data.currentIndex >= 0 && data.currentIndex < ALL_PAGES.length && state.currentIndex !== data.currentIndex) {
+            state.currentIndex = data.currentIndex;
+            needsRender = true;
+          }
+
+          if (needsRender) renderReader();
+
+          if (state.mode === "scroll" && typeof data.scrollRatio === "number") {
+            requestAnimationFrame(() => {
+              const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+              window.scrollTo({ top: data.scrollRatio * maxScroll, behavior: "smooth" });
+            });
+          }
+
+          updateSyncUI();
+          if (!wasLocked) showToast("Synced to Room Host (View-Only)");
+        } finally {
+          f4t.applyingRemote = false;
+        }
+      }
+
+      $("syncStatusPill").addEventListener("click", () => {
+        if (f4t.isEmbedded && isRoomHost()) {
+          toggleHostSync();
+        } else if (isViewOnlyLocked()) {
+          showToast("View-Only · Synced to Room Host");
+        } else if (!f4t.isEmbedded && f4t.hostSyncActive) {
+          toggleHostSync();
+        }
+      });
+
+      $("settingsHostSyncBtn").addEventListener("click", toggleHostSync);
+      $("settingsPreviewLockBtn").addEventListener("click", () => {
+        f4t.hostSyncActive = false;
+        f4t.previewLocked = !f4t.previewLocked;
+        updateSyncUI();
+        showToast(f4t.previewLocked ? "View-Only Lock preview enabled" : "View-Only Lock preview off");
+      });
+
+      (function initFree4TalkBridge() {
         try {
           if (document.referrer) {
             const refOrigin = new URL(document.referrer).origin;
@@ -2459,44 +2800,103 @@
               refOrigin === "https://free4talk.com" ||
               refOrigin.startsWith("http://localhost:")
             ) {
-              parentOrigin = refOrigin;
+              f4t.parentOrigin = refOrigin;
             }
           }
         } catch (e) {}
 
         function sendReady() {
-          if (!isEmbedded) return;
+          if (!f4t.isEmbedded) return;
           try {
-            window.parent.postMessage({ cmd: "READY" }, parentOrigin);
+            window.parent.postMessage({ cmd: "READY" }, f4t.parentOrigin);
           } catch (_) {
             try { window.parent.postMessage({ cmd: "READY" }, "*"); } catch (_e) {}
           }
         }
 
+        function requestSyncIfGuest() {
+          if (f4t.isEmbedded && f4t.readyAcked && f4t.me && !isRoomHost()) {
+            sendF4tTcp({ type: "TAWHEED_SYNC_REQ", ts: Date.now() });
+          }
+        }
+
         window.addEventListener("message", (event) => {
-          if (!isEmbedded || event.source !== window.parent) return;
+          if (!f4t.isEmbedded || event.source !== window.parent) return;
           if (
-            event.origin !== parentOrigin &&
+            event.origin !== f4t.parentOrigin &&
             event.origin !== "https://www.free4talk.com" &&
             event.origin !== "https://free4talk.com" &&
             !event.origin.startsWith("http://localhost:")
           ) {
             return;
           }
-          parentOrigin = event.origin;
+          f4t.parentOrigin = event.origin;
           const payload = event.data;
           if (!payload || typeof payload !== "object" || typeof payload.cmd !== "string") return;
-          if (payload.cmd === "READY") {
-            readyAcked = true;
-          } else if (payload.cmd === "ME" || payload.cmd === "PARTICIPANT_LIST" || payload.cmd === "DISPLAY_MODE") {
-            if (!readyAcked) sendReady();
+
+          switch (payload.cmd) {
+            case "READY":
+              f4t.readyAcked = true;
+              updateSyncUI();
+              requestSyncIfGuest();
+              break;
+            case "ME":
+              if (payload.data && typeof payload.data.id === "string") {
+                f4t.me = { id: payload.data.id, role: payload.data.role || "GUEST" };
+                if (!f4t.readyAcked) sendReady();
+                updateSyncUI();
+                requestSyncIfGuest();
+              }
+              break;
+            case "PARTICIPANT_LIST":
+              if (Array.isArray(payload.data)) {
+                const list = payload.data
+                  .filter(p => p && typeof p.id === "string")
+                  .map(p => ({ id: p.id, role: p.role || "GUEST" }));
+                const newIds = list.map(p => p.id).filter(id => !f4t.lastParticipantIds.has(id));
+                f4t.participants = list;
+                f4t.lastParticipantIds = new Set(list.map(p => p.id));
+                if (!f4t.readyAcked) sendReady();
+
+                // Auto-sync late joiners if host has View-Only Sync active
+                if (isRoomHost() && f4t.hostSyncActive && newIds.length) {
+                  setTimeout(() => broadcastHostSyncState(newIds), 250);
+                }
+
+                // Auto-unlock guest if the active host left the room
+                if (!isRoomHost() && f4t.guestLocked && f4t.activeHostId) {
+                  const hostStillHere = list.some(p => p.id === f4t.activeHostId);
+                  if (!hostStillHere) {
+                    f4t.guestLocked = false;
+                    f4t.activeHostId = null;
+                    showToast("Host left — Free reading unlocked");
+                  }
+                }
+                updateSyncUI();
+              }
+              break;
+            case "DISPLAY_MODE":
+              if (!f4t.readyAcked) sendReady();
+              break;
+            case "MESSAGE":
+              if (payload.data && typeof payload.data === "object") {
+                if (payload.data.type === "TAWHEED_SYNC") {
+                  applyRemoteSync(payload.data, payload.from);
+                } else if (payload.data.type === "TAWHEED_SYNC_REQ" && isRoomHost() && f4t.hostSyncActive) {
+                  broadcastHostSyncState(payload.from ? [payload.from] : undefined);
+                }
+              }
+              break;
+            default:
+              break;
           }
         });
 
         sendReady();
-        setTimeout(() => { if (!readyAcked) sendReady(); }, 250);
-        setTimeout(() => { if (!readyAcked) sendReady(); }, 1000);
-        window.addEventListener("load", () => { if (!readyAcked) sendReady(); }, { once: true });
+        setTimeout(() => { if (!f4t.readyAcked) sendReady(); }, 250);
+        setTimeout(() => { if (!f4t.readyAcked) sendReady(); }, 1000);
+        window.addEventListener("load", () => { if (!f4t.readyAcked) sendReady(); }, { once: true });
+        updateSyncUI();
       })();
 
       // Initialize directly into the Book Reader (skip Home landing screen)
