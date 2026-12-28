@@ -1218,10 +1218,10 @@
         });
       });
 
-      const STORAGE_KEY = "tawheed_ios27_ipad_v2";
+      const STORAGE_KEY = "tawheed_ios27_ipad_v3";
       const state = {
         view: "reader",
-        mode: "book",       // "book" | "pdf" | "scroll"
+        mode: "scroll",     // "scroll" (default PDF Scroll) | "pdf" (spread) | "book" (text spread)
         layout: "spread",   // "spread" | "single"
         theme: "dark",      // "dark" | "light"
         paper: "paper",     // "paper" | "sepia" | "quiet" | "dark"
@@ -1261,7 +1261,11 @@
       let pdfDoc = null;
       let pdfSourceLabel = "";
       let pdfRenderSeq = 0;
+      let scrollPdfObserver = null;
+      let scrollPdfRenderedPages = new Set();
+      let scrollPdfBuilt = false;
       let userManuallySwitchedMode = false;
+      let lastScrollY = 0;
 
       const $ = (id) => document.getElementById(id);
       let activeHighlight = "";
@@ -1357,11 +1361,11 @@
               $("homePdfStatus").textContent = `Real PDF Loaded (${pdfDoc.numPages}p)`;
               $("settingsPdfBadge").textContent = `Active (${pdfDoc.numPages} pages)`;
               $("heroPdfLabel").textContent = "Read Original PDF";
-              // On GitHub Pages / Free4Talk, auto-launch the real 250-page PDF immediately
+              // On GitHub Pages / Free4Talk, auto-launch the 250-page original PDF in Scroll mode by default
               if (state.view === "reader" && !userManuallySwitchedMode) {
-                state.mode = "pdf";
+                state.mode = "scroll";
                 renderReader();
-              } else if (state.view === "reader" && state.mode === "pdf") {
+              } else if (state.view === "reader" && (state.mode === "pdf" || state.mode === "scroll")) {
                 renderReader();
               }
               return;
@@ -1629,41 +1633,103 @@
           $("bookModeStage").classList.add("hidden");
           $("scrollModeStage").classList.remove("hidden");
 
-          const page = ALL_PAGES[state.currentIndex] || ALL_PAGES[0];
-          const ch = BOOK_CHAPTERS[page.chapterIndex];
-          $("headerSubLabel").textContent = `${ch.num} • ${ch.title}`;
-          $("scrollChapterBadge").textContent = ch.id.startsWith("ch") ? `Chapter ${ch.num}` : ch.num;
-          $("scrollChapterTitle").textContent = ch.title;
-          $("prevChapterScrollBtn").disabled = page.chapterIndex <= 0;
-          $("prevChapterScrollBtn").style.opacity = page.chapterIndex <= 0 ? "0.45" : "1";
-          $("nextChapterScrollBtn").disabled = page.chapterIndex >= BOOK_CHAPTERS.length - 1;
-          $("nextChapterScrollBtn").style.opacity = page.chapterIndex >= BOOK_CHAPTERS.length - 1 ? "0.45" : "1";
-
-          $("folioSlider").max = String(ALL_PAGES.length - 1);
-          $("folioSlider").value = String(state.currentIndex);
-          $("folioPageBadge").textContent = `${state.currentIndex + 1} / ${ALL_PAGES.length}`;
-
           const container = $("scrollChapterPages");
-          container.innerHTML = ch.pages.map(p => {
-            const gIdx = ALL_PAGES.findIndex(x => x.pdfPage === p.pdfPage);
-            const isBm = state.bookmarks.includes(gIdx);
-            return `
-              <article data-scroll-gidx="${gIdx}" class="scroll-book-card p-5 sm:p-9 pl-7 sm:pl-11">
-                <div class="book-running-bar">
-                  <span>${p.bookPage ? `Book Page ${p.bookPage}` : `Page ${p.pdfPage}`} • PDF p. ${p.pdfPage}</span>
-                  <div class="flex items-center gap-3 normal-case tracking-normal">
-                    <button data-bm-gidx="${gIdx}" type="button" class="cursor-pointer hover:text-amber-500 ${isBm ? "text-amber-500" : ""}">${isBm ? "★ Saved" : "☆ Save"}</button>
-                    <button data-copy-gidx="${gIdx}" type="button" class="cursor-pointer hover:text-sky-500">Copy</button>
-                  </div>
-                </div>
-                <div class="book-prose ${state.font === "sans" ? "font-sans-mode" : ""}" style="font-size:${state.fontSize}px;line-height:1.74;">
-                  ${formatBookTextToHtml(p.text, activeHighlight)}
-                </div>
-              </article>`;
-          }).join("");
+          if (pdfDoc) {
+            const total = pdfDoc.numPages;
+            const targetPdfP = Math.max(1, Math.min(state.pdfCurrentPage || 1, total));
+            $("headerSubLabel").textContent = `Original PDF • ${total} Pages (Scroll)`;
+            $("scrollChapterBadge").textContent = "Original PDF Scroll";
+            $("scrollChapterTitle").textContent = "The Fundamentals of Tawheed";
+            $("prevChapterScrollBtn").disabled = true;
+            $("prevChapterScrollBtn").style.opacity = "0.35";
+            $("nextChapterScrollBtn").disabled = true;
+            $("nextChapterScrollBtn").style.opacity = "0.35";
 
-          const targetCard = container.querySelector(`[data-scroll-gidx="${state.currentIndex}"]`);
-          if (targetCard) setTimeout(() => targetCard.scrollIntoView({ behavior: "auto", block: "start" }), 20);
+            $("folioSlider").max = String(total - 1);
+            $("folioSlider").value = String(targetPdfP - 1);
+            $("folioPageBadge").textContent = `${targetPdfP} / ${total}`;
+
+            if (!scrollPdfBuilt || container.dataset.pdfCount !== String(total)) {
+              if (scrollPdfObserver) scrollPdfObserver.disconnect();
+              scrollPdfRenderedPages.clear();
+              container.dataset.pdfCount = String(total);
+              scrollPdfBuilt = true;
+
+              const frag = document.createDocumentFragment();
+              for (let pNum = 1; pNum <= total; pNum++) {
+                const card = document.createElement("article");
+                card.dataset.scrollPdfPage = String(pNum);
+                card.className = "scroll-book-card p-2 sm:p-4 overflow-hidden";
+                card.style.background = "var(--paper-bg)";
+                card.innerHTML = `
+                  <div class="flex items-center justify-between text-[11px] font-semibold px-2 pb-1.5" style="color:var(--paper-muted);">
+                    <span>The Fundamentals of Tawheed</span>
+                    <span>PDF p. ${pNum} / ${total}</span>
+                  </div>
+                  <div class="pdf-scroll-slot w-full flex items-center justify-center rounded-lg overflow-hidden" style="min-height:62vh;">
+                    <span class="text-xs font-semibold opacity-45">Loading page ${pNum}...</span>
+                  </div>`;
+                frag.appendChild(card);
+              }
+              container.innerHTML = "";
+              container.appendChild(frag);
+
+              scrollPdfObserver = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                  if (!entry.isIntersecting) return;
+                  const card = entry.target;
+                  const pNum = parseInt(card.dataset.scrollPdfPage, 10);
+                  if (!pNum || scrollPdfRenderedPages.has(pNum)) return;
+                  scrollPdfRenderedPages.add(pNum);
+                  const slot = card.querySelector(".pdf-scroll-slot");
+                  if (slot) renderPdfPageInto(pNum, slot, pdfRenderSeq);
+                });
+              }, { rootMargin: "900px 0px" });
+
+              container.querySelectorAll("[data-scroll-pdf-page]").forEach(el => scrollPdfObserver.observe(el));
+            }
+
+            if (targetPdfP > 1) {
+              const targetCard = container.querySelector(`[data-scroll-pdf-page="${targetPdfP}"]`);
+              if (targetCard) setTimeout(() => targetCard.scrollIntoView({ behavior: "auto", block: "start" }), 30);
+            }
+          } else {
+            scrollPdfBuilt = false;
+            const page = ALL_PAGES[state.currentIndex] || ALL_PAGES[0];
+            const ch = BOOK_CHAPTERS[page.chapterIndex];
+            $("headerSubLabel").textContent = `${ch.num} • ${ch.title}`;
+            $("scrollChapterBadge").textContent = ch.id.startsWith("ch") ? `Chapter ${ch.num}` : ch.num;
+            $("scrollChapterTitle").textContent = ch.title;
+            $("prevChapterScrollBtn").disabled = page.chapterIndex <= 0;
+            $("prevChapterScrollBtn").style.opacity = page.chapterIndex <= 0 ? "0.45" : "1";
+            $("nextChapterScrollBtn").disabled = page.chapterIndex >= BOOK_CHAPTERS.length - 1;
+            $("nextChapterScrollBtn").style.opacity = page.chapterIndex >= BOOK_CHAPTERS.length - 1 ? "0.45" : "1";
+
+            $("folioSlider").max = String(ALL_PAGES.length - 1);
+            $("folioSlider").value = String(state.currentIndex);
+            $("folioPageBadge").textContent = `${state.currentIndex + 1} / ${ALL_PAGES.length}`;
+
+            container.innerHTML = ch.pages.map(p => {
+              const gIdx = ALL_PAGES.findIndex(x => x.pdfPage === p.pdfPage);
+              const isBm = state.bookmarks.includes(gIdx);
+              return `
+                <article data-scroll-gidx="${gIdx}" class="scroll-book-card p-5 sm:p-9 pl-7 sm:pl-11">
+                  <div class="book-running-bar">
+                    <span>${p.bookPage ? `Book Page ${p.bookPage}` : `Page ${p.pdfPage}`} • PDF p. ${p.pdfPage}</span>
+                    <div class="flex items-center gap-3 normal-case tracking-normal">
+                      <button data-bm-gidx="${gIdx}" type="button" class="cursor-pointer hover:text-amber-500 ${isBm ? "text-amber-500" : ""}">${isBm ? "★ Saved" : "☆ Save"}</button>
+                      <button data-copy-gidx="${gIdx}" type="button" class="cursor-pointer hover:text-sky-500">Copy</button>
+                    </div>
+                  </div>
+                  <div class="book-prose ${state.font === "sans" ? "font-sans-mode" : ""}" style="font-size:${state.fontSize}px;line-height:1.74;">
+                    ${formatBookTextToHtml(p.text, activeHighlight)}
+                  </div>
+                </article>`;
+            }).join("");
+
+            const targetCard = container.querySelector(`[data-scroll-gidx="${state.currentIndex}"]`);
+            if (targetCard) setTimeout(() => targetCard.scrollIntoView({ behavior: "auto", block: "start" }), 20);
+          }
         } else if (state.mode === "pdf") {
           $("bookModeStage").classList.remove("hidden");
           $("scrollModeStage").classList.add("hidden");
@@ -2199,11 +2265,52 @@
         else renderHome();
       });
 
-      // Floating Header Shrink on Scroll
+      // Auto-hide Floating Header & Footer while scrolling down (show on scroll up, top, or tap)
       window.addEventListener("scroll", () => {
-        document.body.classList.toggle("scrolled", window.scrollY > 22);
+        const y = window.scrollY;
+        document.body.classList.toggle("scrolled", y > 22);
+
+        if (state.view === "reader") {
+          const delta = y - lastScrollY;
+          if (y < 40) {
+            state.hudHidden = false;
+            document.body.classList.remove("hud-hidden");
+          } else if (delta > 10) {
+            state.hudHidden = true;
+            document.body.classList.add("hud-hidden");
+          } else if (delta < -14) {
+            state.hudHidden = false;
+            document.body.classList.remove("hud-hidden");
+          }
+
+          if (state.mode === "scroll" && pdfDoc && scrollPdfBuilt) {
+            const pdfCards = $("scrollChapterPages").querySelectorAll("[data-scroll-pdf-page]");
+            let curP = state.pdfCurrentPage || 1;
+            for (const c of pdfCards) {
+              if (c.getBoundingClientRect().top <= window.innerHeight * 0.45) {
+                curP = parseInt(c.dataset.scrollPdfPage, 10);
+              } else {
+                break;
+              }
+            }
+            if (curP !== state.pdfCurrentPage) {
+              state.pdfCurrentPage = curP;
+              $("folioSlider").value = String(curP - 1);
+              $("folioPageBadge").textContent = `${curP} / ${pdfDoc.numPages}`;
+              $("headerSubLabel").textContent = `Original PDF • Page ${curP} of ${pdfDoc.numPages}`;
+            }
+          }
+        }
+        lastScrollY = y;
         syncEdgeScrubber();
       }, { passive: true });
+
+      // Tap anywhere on the reading area to toggle header & footer back on/off
+      $("view-reader").addEventListener("click", (e) => {
+        if (e.target.closest("button, input, a, .tap-zone-left, .tap-zone-right")) return;
+        state.hudHidden = !state.hudHidden;
+        document.body.classList.toggle("hud-hidden", state.hudHidden);
+      });
 
       // Responsive re-render when crossing 920px spread breakpoint
       let lastSpreadState = isDesktopSpread();
