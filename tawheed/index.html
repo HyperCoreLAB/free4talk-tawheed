@@ -30,26 +30,26 @@
       --accent-soft: rgba(56, 189, 248, 0.18);
       --accent-gold: #e6be6a;
 
-      /* Book Paper Themes (Default: Warm iPad Book Paper, never harsh white) */
-      --paper-bg: #f6f0e4;
-      --paper-bg-edge: #ebe2d0;
-      --paper-ink: #1e1b18;
-      --paper-muted: #6c6256;
-      --paper-rule: rgba(60, 48, 34, 0.14);
-      --paper-gutter: rgba(45, 32, 16, 0.16);
+      /* Book Paper Themes (Default: Crisp Pure White Page) */
+      --paper-bg: #ffffff;
+      --paper-bg-edge: #f1f5f9;
+      --paper-ink: #111827;
+      --paper-muted: #64748b;
+      --paper-rule: rgba(15, 23, 42, 0.12);
+      --paper-gutter: rgba(15, 23, 42, 0.12);
       --hardcover-bg: linear-gradient(145deg, #1b2838 0%, #0f1724 100%);
       --stage-backdrop: radial-gradient(circle at 50% 35%, rgba(30, 41, 59, 0.42), rgba(7, 10, 16, 0.94));
-      --pdf-filter: sepia(0.10) brightness(0.97) contrast(1.03);
+      --pdf-filter: none;
     }
 
     html[data-paper="paper"] {
-      --paper-bg: #f6f0e4;
-      --paper-bg-edge: #e9dfcb;
-      --paper-ink: #1f1c18;
-      --paper-muted: #6f6559;
-      --paper-rule: rgba(55, 44, 30, 0.14);
-      --paper-gutter: rgba(45, 32, 16, 0.16);
-      --pdf-filter: sepia(0.12) brightness(0.97) contrast(1.03);
+      --paper-bg: #ffffff;
+      --paper-bg-edge: #f1f5f9;
+      --paper-ink: #111827;
+      --paper-muted: #64748b;
+      --paper-rule: rgba(15, 23, 42, 0.12);
+      --paper-gutter: rgba(15, 23, 42, 0.12);
+      --pdf-filter: none;
     }
     html[data-paper="sepia"] {
       --paper-bg: #efe2c8;
@@ -371,9 +371,7 @@
       min-height: min(73vh, 740px);
       overflow-y: auto;
       scrollbar-width: thin;
-      background-image:
-        radial-gradient(rgba(120, 95, 65, 0.035) 1px, transparent 0);
-      background-size: 16px 16px;
+      background-image: none;
     }
     @media (max-width: 640px) {
       .ipad-page-sheet {
@@ -885,7 +883,7 @@
     <div>
       <div class="text-[11px] font-bold opacity-65 mb-2">Page Paper Theme</div>
       <div class="grid grid-cols-4 gap-2">
-        <button data-paper-pick="paper" type="button" class="paper-swatch mx-auto" style="background:#f6f0e4;color:#1f1c18;" title="Warm Book Paper">Aa</button>
+        <button data-paper-pick="paper" type="button" class="paper-swatch mx-auto" style="background:#ffffff;color:#111827;" title="Crisp White Page">Aa</button>
         <button data-paper-pick="sepia" type="button" class="paper-swatch mx-auto" style="background:#efe2c8;color:#342616;" title="Vintage Sepia">Aa</button>
         <button data-paper-pick="quiet" type="button" class="paper-swatch mx-auto" style="background:#2a2e36;color:#dce1ea;" title="Quiet Slate">Aa</button>
         <button data-paper-pick="dark" type="button" class="paper-swatch mx-auto" style="background:#14171d;color:#e8e4dc;" title="Midnight Dark">Aa</button>
