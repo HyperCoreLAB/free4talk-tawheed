@@ -39,17 +39,18 @@
       --paper-gutter: rgba(15, 23, 42, 0.12);
       --hardcover-bg: linear-gradient(145deg, #1b2838 0%, #0f1724 100%);
       --stage-backdrop: radial-gradient(circle at 50% 35%, rgba(30, 41, 59, 0.42), rgba(7, 10, 16, 0.94));
-      --pdf-filter: none;
+      --pdf-filter: contrast(1.12) brightness(1.03);
     }
 
     html[data-paper="paper"] {
       --paper-bg: #ffffff;
-      --paper-bg-edge: #f1f5f9;
-      --paper-ink: #111827;
+      --paper-bg-edge: #ffffff;
+      --paper-ink: #0f172a;
       --paper-muted: #64748b;
-      --paper-rule: rgba(15, 23, 42, 0.12);
-      --paper-gutter: rgba(15, 23, 42, 0.12);
-      --pdf-filter: none;
+      --paper-rule: rgba(15, 23, 42, 0.10);
+      --paper-gutter: rgba(15, 23, 42, 0.08);
+      --hardcover-bg: #ffffff;
+      --pdf-filter: contrast(1.12) brightness(1.03);
     }
     html[data-paper="sepia"] {
       --paper-bg: #efe2c8;
@@ -98,7 +99,8 @@
       --stage-backdrop: radial-gradient(circle at 50% 35%, rgba(226, 232, 240, 0.8), rgba(203, 213, 225, 0.92));
     }
 
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; scrollbar-width: none; -ms-overflow-style: none; }
+    *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 
     html, body {
       margin: 0;
@@ -428,8 +430,9 @@
     }
     .ipad-spread-shell.single-mode .ipad-page-sheet {
       border-right: none;
-      padding: 24px 28px 18px 32px;
-      box-shadow: inset 14px 0 22px -14px rgba(0, 0, 0, 0.26);
+      padding: 16px 20px 14px;
+      background: var(--paper-bg);
+      box-shadow: none;
     }
     @media (max-width: 920px) {
       .ipad-page-sheet.left-sheet {
@@ -538,7 +541,7 @@
       border-radius: 4px;
       filter: var(--pdf-filter);
       transition: filter 0.25s ease;
-      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.14);
+      box-shadow: none;
     }
 
     /* ==================== TRUE 3D iPad PAGE-CURL / FLIP OVERLAY ==================== */
@@ -648,9 +651,7 @@
       background: var(--paper-bg);
       color: var(--paper-ink);
       border-radius: 16px;
-      box-shadow:
-        0 18px 42px rgba(0, 0, 0, 0.30),
-        inset 12px 0 18px -12px rgba(0, 0, 0, 0.24);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
       border: 1px solid var(--paper-rule);
     }
 
@@ -1465,11 +1466,11 @@
           const canvas = document.createElement("canvas");
           const ctx = canvas.getContext("2d");
 
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const availW = Math.max(260, targetEl.clientWidth - 12);
-          const availH = Math.max(360, window.innerHeight - 88);
+          const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2.2), 3);
+          const availW = Math.max(260, targetEl.clientWidth - 8);
+          const availH = Math.max(360, window.innerHeight - 78);
           const unscaled = page.getViewport({ scale: 1 });
-          // Fit the entire PDF page cleanly inside one screen (width AND height)
+          // Fit the entire PDF page cleanly inside one screen at ultra-sharp supersampled DPI
           const fitScale = Math.min(availW / unscaled.width, availH / unscaled.height) * state.pdfZoom;
           const viewport = page.getViewport({ scale: fitScale * dpr });
 
@@ -1477,6 +1478,8 @@
           canvas.height = Math.floor(viewport.height);
           canvas.style.width = Math.floor(viewport.width / dpr) + "px";
           canvas.style.height = Math.floor(viewport.height / dpr) + "px";
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
 
           await page.render({ canvasContext: ctx, viewport }).promise;
           if (!ignoreSeq && seq !== pdfRenderSeq) return;
