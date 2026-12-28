@@ -2262,6 +2262,60 @@
       edgeTrack.addEventListener("pointerup", endEdgeDrag);
       edgeTrack.addEventListener("pointercancel", endEdgeDrag);
 
+      // Free4Talk External App Integration Protocol (READY handshake hides Free4Talk loading spinner)
+      (function initFree4TalkBridge() {
+        const isEmbedded = Boolean(window.parent && window.parent !== window);
+        let parentOrigin = "https://www.free4talk.com";
+        let readyAcked = false;
+
+        try {
+          if (document.referrer) {
+            const refOrigin = new URL(document.referrer).origin;
+            if (
+              refOrigin === "https://www.free4talk.com" ||
+              refOrigin === "https://free4talk.com" ||
+              refOrigin.startsWith("http://localhost:")
+            ) {
+              parentOrigin = refOrigin;
+            }
+          }
+        } catch (e) {}
+
+        function sendReady() {
+          if (!isEmbedded) return;
+          try {
+            window.parent.postMessage({ cmd: "READY" }, parentOrigin);
+          } catch (_) {
+            try { window.parent.postMessage({ cmd: "READY" }, "*"); } catch (_e) {}
+          }
+        }
+
+        window.addEventListener("message", (event) => {
+          if (!isEmbedded || event.source !== window.parent) return;
+          if (
+            event.origin !== parentOrigin &&
+            event.origin !== "https://www.free4talk.com" &&
+            event.origin !== "https://free4talk.com" &&
+            !event.origin.startsWith("http://localhost:")
+          ) {
+            return;
+          }
+          parentOrigin = event.origin;
+          const payload = event.data;
+          if (!payload || typeof payload !== "object" || typeof payload.cmd !== "string") return;
+          if (payload.cmd === "READY") {
+            readyAcked = true;
+          } else if (payload.cmd === "ME" || payload.cmd === "PARTICIPANT_LIST" || payload.cmd === "DISPLAY_MODE") {
+            if (!readyAcked) sendReady();
+          }
+        });
+
+        sendReady();
+        setTimeout(() => { if (!readyAcked) sendReady(); }, 250);
+        setTimeout(() => { if (!readyAcked) sendReady(); }, 1000);
+        window.addEventListener("load", () => { if (!readyAcked) sendReady(); }, { once: true });
+      })();
+
       // Initialize
       applyAppearance();
       renderHome();
