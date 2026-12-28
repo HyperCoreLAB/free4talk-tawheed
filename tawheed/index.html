@@ -205,6 +205,46 @@
     }
     body.hud-hidden #topHeaderPill { pointer-events: none; }
 
+    /* Always-Visible Floating iOS 27 Prev / Next Buttons (NEVER hide on scroll) */
+    #floatPrevBtn, #floatNextBtn {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 65;
+      width: 46px;
+      height: 46px;
+      border-radius: 9999px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--text-main);
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, opacity 0.18s ease;
+    }
+    #floatPrevBtn { left: 10px; }
+    #floatNextBtn { right: 10px; }
+    body.in-reader #floatPrevBtn,
+    body.in-reader #floatNextBtn {
+      display: inline-flex;
+      opacity: 1 !important;
+      pointer-events: auto !important;
+    }
+    #floatPrevBtn:active, #floatNextBtn:active {
+      transform: translateY(-50%) scale(0.91);
+    }
+    #floatPrevBtn:disabled, #floatNextBtn:disabled {
+      opacity: 0.32 !important;
+      cursor: default;
+    }
+    @media (max-width: 640px) {
+      #floatPrevBtn, #floatNextBtn {
+        width: 40px;
+        height: 40px;
+      }
+      #floatPrevBtn { left: 6px; }
+      #floatNextBtn { right: 6px; }
+    }
+
     /* Permanent Standalone Circular iOS 27 Back Button in Reader View */
     #readerBackBtn {
       position: fixed;
@@ -490,7 +530,7 @@
       justify-content: center;
       overflow: auto;
       position: relative;
-      min-height: 56vh;
+      min-height: 0;
     }
     .pdf-canvas-wrap canvas {
       max-width: 100%;
@@ -779,6 +819,14 @@
   <!-- Hidden Local PDF File Picker (works offline & in Canvas!) -->
   <input id="localPdfInput" type="file" accept="application/pdf" class="hidden" />
 
+  <!-- Always-Visible Floating iOS 27 Prev / Next Buttons (Never hidden on scroll) -->
+  <button id="floatPrevBtn" type="button" class="ios-glass" aria-label="Previous Page" title="Previous Page">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+  </button>
+  <button id="floatNextBtn" type="button" class="ios-glass" aria-label="Next Page" title="Next Page">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+  </button>
+
   <!-- Permanent Standalone Circular iOS 27 Back Button (Reader View Only) -->
   <button id="readerBackBtn" type="button" class="ios-glass" aria-label="Back to Home" title="Back to Home">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -1002,7 +1050,7 @@
     </section>
 
     <!-- ==================== VIEW 2: iPad iOS 27 READER ==================== -->
-    <section id="view-reader" class="hidden max-w-[1220px] mx-auto px-2 sm:px-5 pb-24">
+    <section id="view-reader" class="hidden max-w-[1220px] mx-auto px-2 sm:px-5 pb-36">
 
       <!-- STAGE A: iPad Open Book Spread & Real PDF Stage -->
       <div id="bookModeStage" class="pt-0.5">
@@ -1052,7 +1100,7 @@
       </div>
 
       <!-- STAGE B: Continuous Scroll Mode -->
-      <div id="scrollModeStage" class="hidden max-w-4xl mx-auto pt-1 pr-3 sm:pr-5">
+      <div id="scrollModeStage" class="hidden max-w-4xl mx-auto pt-1 pb-24 pr-3 sm:pr-5">
         <div class="flex items-center justify-between gap-2 mb-4 px-1">
           <div class="min-w-0">
             <div id="scrollChapterBadge" class="text-[11px] font-extrabold uppercase tracking-wider text-sky-400">Chapter 01</div>
@@ -1218,11 +1266,11 @@
         });
       });
 
-      const STORAGE_KEY = "tawheed_ios27_ipad_v3";
+      const STORAGE_KEY = "tawheed_ios27_ipad_v4";
       const state = {
         view: "reader",
-        mode: "scroll",     // "scroll" (default PDF Scroll) | "pdf" (spread) | "book" (text spread)
-        layout: "spread",   // "spread" | "single"
+        mode: "book",       // "book" | "pdf" (auto-upgrades to single white PDF page on GitHub Pages) | "scroll"
+        layout: "single",   // "single" (one clean white page default) | "spread"
         theme: "dark",      // "dark" | "light"
         paper: "paper",     // "paper" | "sepia" | "quiet" | "dark"
         font: "serif",      // "serif" | "sans"
@@ -1361,9 +1409,10 @@
               $("homePdfStatus").textContent = `Real PDF Loaded (${pdfDoc.numPages}p)`;
               $("settingsPdfBadge").textContent = `Active (${pdfDoc.numPages} pages)`;
               $("heroPdfLabel").textContent = "Read Original PDF";
-              // On GitHub Pages / Free4Talk, auto-launch the 250-page original PDF in Scroll mode by default
+              // On GitHub Pages / Free4Talk, auto-launch one clean white original PDF page
               if (state.view === "reader" && !userManuallySwitchedMode) {
-                state.mode = "scroll";
+                state.mode = "pdf";
+                state.layout = "single";
                 renderReader();
               } else if (state.view === "reader" && (state.mode === "pdf" || state.mode === "scroll")) {
                 renderReader();
@@ -1402,7 +1451,7 @@
       });
 
       // Render a single PDF page onto a high-DPI canvas inside targetEl
-      async function renderPdfPageInto(pageNum, targetEl, seq) {
+      async function renderPdfPageInto(pageNum, targetEl, seq, ignoreSeq = false) {
         if (!pdfDoc || pageNum < 1 || pageNum > pdfDoc.numPages) {
           targetEl.innerHTML = `<div class="flex-1 flex items-center justify-center text-xs opacity-50">End of book</div>`;
           return;
@@ -1410,7 +1459,7 @@
         targetEl.innerHTML = `<div class="pdf-canvas-wrap"><div class="text-xs font-semibold opacity-55">Rendering PDF page ${pageNum}...</div></div>`;
         try {
           const page = await pdfDoc.getPage(pageNum);
-          if (seq !== pdfRenderSeq) return;
+          if (!ignoreSeq && seq !== pdfRenderSeq) return;
           const wrap = document.createElement("div");
           wrap.className = "pdf-canvas-wrap";
           const canvas = document.createElement("canvas");
@@ -1418,8 +1467,10 @@
 
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
           const availW = Math.max(260, targetEl.clientWidth - 12);
+          const availH = Math.max(360, window.innerHeight - 88);
           const unscaled = page.getViewport({ scale: 1 });
-          const fitScale = (availW / unscaled.width) * state.pdfZoom;
+          // Fit the entire PDF page cleanly inside one screen (width AND height)
+          const fitScale = Math.min(availW / unscaled.width, availH / unscaled.height) * state.pdfZoom;
           const viewport = page.getViewport({ scale: fitScale * dpr });
 
           canvas.width = Math.floor(viewport.width);
@@ -1428,8 +1479,9 @@
           canvas.style.height = Math.floor(viewport.height / dpr) + "px";
 
           await page.render({ canvasContext: ctx, viewport }).promise;
-          if (seq !== pdfRenderSeq) return;
+          if (!ignoreSeq && seq !== pdfRenderSeq) return;
           wrap.appendChild(canvas);
+          targetEl.style.minHeight = "0";
           targetEl.innerHTML = "";
           targetEl.appendChild(wrap);
         } catch (err) {
@@ -1666,11 +1718,16 @@
                     <span>The Fundamentals of Tawheed</span>
                     <span>PDF p. ${pNum} / ${total}</span>
                   </div>
-                  <div class="pdf-scroll-slot w-full flex items-center justify-center rounded-lg overflow-hidden" style="min-height:62vh;">
+                  <div class="pdf-scroll-slot w-full flex items-center justify-center rounded-lg overflow-hidden" style="min-height:min(78vh,680px);">
                     <span class="text-xs font-semibold opacity-45">Loading page ${pNum}...</span>
                   </div>`;
                 frag.appendChild(card);
               }
+              const endCard = document.createElement("div");
+              endCard.className = "text-center text-xs font-semibold opacity-60 py-8";
+              endCard.textContent = `Alhamdulillah — End of Book (All ${total} PDF Pages)`;
+              frag.appendChild(endCard);
+
               container.innerHTML = "";
               container.appendChild(frag);
 
@@ -1682,9 +1739,9 @@
                   if (!pNum || scrollPdfRenderedPages.has(pNum)) return;
                   scrollPdfRenderedPages.add(pNum);
                   const slot = card.querySelector(".pdf-scroll-slot");
-                  if (slot) renderPdfPageInto(pNum, slot, pdfRenderSeq);
+                  if (slot) renderPdfPageInto(pNum, slot, pdfRenderSeq, true);
                 });
-              }, { rootMargin: "900px 0px" });
+              }, { rootMargin: "1400px 0px" });
 
               container.querySelectorAll("[data-scroll-pdf-page]").forEach(el => scrollPdfObserver.observe(el));
             }
@@ -1709,13 +1766,19 @@
             $("folioSlider").value = String(state.currentIndex);
             $("folioPageBadge").textContent = `${state.currentIndex + 1} / ${ALL_PAGES.length}`;
 
-            container.innerHTML = ch.pages.map(p => {
-              const gIdx = ALL_PAGES.findIndex(x => x.pdfPage === p.pdfPage);
+            $("scrollChapterBadge").textContent = "Full Book Scroll";
+            $("scrollChapterTitle").textContent = "The Fundamentals of Tawheed";
+            $("prevChapterScrollBtn").disabled = true;
+            $("prevChapterScrollBtn").style.opacity = "0.35";
+            $("nextChapterScrollBtn").disabled = true;
+            $("nextChapterScrollBtn").style.opacity = "0.35";
+            container.innerHTML = ALL_PAGES.map(p => {
+              const gIdx = p.globalIndex;
               const isBm = state.bookmarks.includes(gIdx);
               return `
                 <article data-scroll-gidx="${gIdx}" class="scroll-book-card p-5 sm:p-9 pl-7 sm:pl-11">
                   <div class="book-running-bar">
-                    <span>${p.bookPage ? `Book Page ${p.bookPage}` : `Page ${p.pdfPage}`} • PDF p. ${p.pdfPage}</span>
+                    <span>${p.chapterNum} • ${p.bookPage ? `Book p. ${p.bookPage}` : `PDF p. ${p.pdfPage}`}</span>
                     <div class="flex items-center gap-3 normal-case tracking-normal">
                       <button data-bm-gidx="${gIdx}" type="button" class="cursor-pointer hover:text-amber-500 ${isBm ? "text-amber-500" : ""}">${isBm ? "★ Saved" : "☆ Save"}</button>
                       <button data-copy-gidx="${gIdx}" type="button" class="cursor-pointer hover:text-sky-500">Copy</button>
@@ -1725,7 +1788,7 @@
                     ${formatBookTextToHtml(p.text, activeHighlight)}
                   </div>
                 </article>`;
-            }).join("");
+            }).join("") + `<div class="text-center text-xs font-semibold opacity-60 py-8">Alhamdulillah — End of Book (All ${ALL_PAGES.length} Pages)</div>`;
 
             const targetCard = container.querySelector(`[data-scroll-gidx="${state.currentIndex}"]`);
             if (targetCard) setTimeout(() => targetCard.scrollIntoView({ behavior: "auto", block: "start" }), 20);
@@ -1833,6 +1896,8 @@
 
         $("prevPageBtn").style.opacity = $("prevPageBtn").disabled ? "0.4" : "1";
         $("nextPageBtn").style.opacity = $("nextPageBtn").disabled ? "0.4" : "1";
+        $("floatPrevBtn").disabled = $("prevPageBtn").disabled;
+        $("floatNextBtn").disabled = $("nextPageBtn").disabled;
 
         renderSidebar($("sidebarFilterInput").value);
         saveState();
@@ -2091,9 +2156,11 @@
       $("btnModePdf").addEventListener("click", () => { userManuallySwitchedMode = true; state.mode = "pdf"; renderReader(); });
       $("btnModeScroll").addEventListener("click", () => { userManuallySwitchedMode = true; state.mode = "scroll"; renderReader(); });
 
-      // Prev / Next Page & Edge Tap Zones
+      // Prev / Next Page, Always-Visible Floating iOS 27 Buttons & Edge Tap Zones
       $("prevPageBtn").addEventListener("click", () => stepPage(-1));
       $("nextPageBtn").addEventListener("click", () => stepPage(1));
+      $("floatPrevBtn").addEventListener("click", () => stepPage(-1));
+      $("floatNextBtn").addEventListener("click", () => stepPage(1));
       $("tapZoneLeft").addEventListener("click", () => stepPage(-1));
       $("tapZoneRight").addEventListener("click", () => stepPage(1));
 
