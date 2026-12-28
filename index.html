@@ -1220,7 +1220,7 @@
 
       const STORAGE_KEY = "tawheed_ios27_ipad_v2";
       const state = {
-        view: "home",
+        view: "reader",
         mode: "book",       // "book" | "pdf" | "scroll"
         layout: "spread",   // "spread" | "single"
         theme: "dark",      // "dark" | "light"
@@ -1261,6 +1261,7 @@
       let pdfDoc = null;
       let pdfSourceLabel = "";
       let pdfRenderSeq = 0;
+      let userManuallySwitchedMode = false;
 
       const $ = (id) => document.getElementById(id);
       let activeHighlight = "";
@@ -1356,8 +1357,13 @@
               $("homePdfStatus").textContent = `Real PDF Loaded (${pdfDoc.numPages}p)`;
               $("settingsPdfBadge").textContent = `Active (${pdfDoc.numPages} pages)`;
               $("heroPdfLabel").textContent = "Read Original PDF";
-              // If user is currently in PDF mode, re-render
-              if (state.view === "reader" && state.mode === "pdf") renderReader();
+              // On GitHub Pages / Free4Talk, auto-launch the real 250-page PDF immediately
+              if (state.view === "reader" && !userManuallySwitchedMode) {
+                state.mode = "pdf";
+                renderReader();
+              } else if (state.view === "reader" && state.mode === "pdf") {
+                renderReader();
+              }
               return;
             }
           } catch (e) {}
@@ -2015,9 +2021,9 @@
       });
 
       // Mode Toggle (Book / PDF / Scroll)
-      $("btnModeBook").addEventListener("click", () => { state.mode = "book"; renderReader(); });
-      $("btnModePdf").addEventListener("click", () => { state.mode = "pdf"; renderReader(); });
-      $("btnModeScroll").addEventListener("click", () => { state.mode = "scroll"; renderReader(); });
+      $("btnModeBook").addEventListener("click", () => { userManuallySwitchedMode = true; state.mode = "book"; renderReader(); });
+      $("btnModePdf").addEventListener("click", () => { userManuallySwitchedMode = true; state.mode = "pdf"; renderReader(); });
+      $("btnModeScroll").addEventListener("click", () => { userManuallySwitchedMode = true; state.mode = "scroll"; renderReader(); });
 
       // Prev / Next Page & Edge Tap Zones
       $("prevPageBtn").addEventListener("click", () => stepPage(-1));
@@ -2316,9 +2322,9 @@
         window.addEventListener("load", () => { if (!readyAcked) sendReady(); }, { once: true });
       })();
 
-      // Initialize
+      // Initialize directly into the Book Reader (skip Home landing screen)
       applyAppearance();
-      renderHome();
+      renderReader();
       renderSidebar();
       probeBundledPdf();
     })();
