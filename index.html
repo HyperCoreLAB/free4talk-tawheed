@@ -2628,7 +2628,7 @@
         readyAcked: false,
         me: null,                 // { id, role: "OWNER" | "CO_OWNER" | "GUEST" }
         participants: [],         // [{ id, role }]
-        hostSyncActive: false,    // Host turned View-Only Sync ON
+        hostSyncActive: Boolean(window.parent && window.parent !== window), // Enabled by default in Free4Talk rooms
         guestLocked: false,       // Guest currently locked to host
         previewLocked: false,     // Standalone preview lock toggle
         activeHostId: null,
@@ -2926,14 +2926,25 @@
             case "READY":
               f4t.readyAcked = true;
               updateSyncUI();
-              requestSyncIfGuest();
+              if (isRoomHost() && f4t.hostSyncActive) {
+                setTimeout(() => broadcastHostSyncState(), 200);
+              } else {
+                requestSyncIfGuest();
+              }
               break;
             case "ME":
               if (payload.data && typeof payload.data.id === "string") {
                 f4t.me = { id: payload.data.id, role: payload.data.role || "GUEST" };
-                if (!f4t.readyAcked) sendReady();
+                if (!f4t.readyAcked) {
+                  f4t.readyAcked = true;
+                  sendReady();
+                }
                 updateSyncUI();
-                requestSyncIfGuest();
+                if (isRoomHost() && f4t.hostSyncActive) {
+                  setTimeout(() => broadcastHostSyncState(), 200);
+                } else {
+                  requestSyncIfGuest();
+                }
               }
               break;
             case "PARTICIPANT_LIST":
@@ -2944,11 +2955,14 @@
                 const newIds = list.map(p => p.id).filter(id => !f4t.lastParticipantIds.has(id));
                 f4t.participants = list;
                 f4t.lastParticipantIds = new Set(list.map(p => p.id));
-                if (!f4t.readyAcked) sendReady();
+                if (!f4t.readyAcked) {
+                  f4t.readyAcked = true;
+                  sendReady();
+                }
 
-                // Auto-sync late joiners if host has View-Only Sync active
+                // Auto-sync all new/joining participants because Host Sync is ON by default
                 if (isRoomHost() && f4t.hostSyncActive && newIds.length) {
-                  setTimeout(() => broadcastHostSyncState(newIds), 250);
+                  setTimeout(() => broadcastHostSyncState(newIds), 200);
                 }
 
                 // Auto-unlock guest if the active host left the room
@@ -2964,14 +2978,19 @@
               }
               break;
             case "DISPLAY_MODE":
-              if (!f4t.readyAcked) sendReady();
+              if (!f4t.readyAcked) {
+                f4t.readyAcked = true;
+                sendReady();
+              }
               break;
             case "MESSAGE":
+              if (!f4t.readyAcked) f4t.readyAcked = true;
               if (payload.data && typeof payload.data === "object") {
+                const senderId = payload.from || payload.data.from || null;
                 if (payload.data.type === "TAWHEED_SYNC") {
-                  applyRemoteSync(payload.data, payload.from);
+                  applyRemoteSync(payload.data, senderId);
                 } else if (payload.data.type === "TAWHEED_SYNC_REQ" && isRoomHost() && f4t.hostSyncActive) {
-                  broadcastHostSyncState(payload.from ? [payload.from] : undefined);
+                  broadcastHostSyncState(senderId ? [senderId] : undefined);
                 }
               }
               break;
